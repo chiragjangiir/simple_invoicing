@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ChevronDown, FileText, FilePlus, Link2, Mail, Pencil, ReceiptText, Share2, Trash2 } from 'lucide-react';
 import api, { getApiErrorMessage } from '../api/client';
-import type { CompanyAccount, CompanyProfile, Invoice, Ledger, LedgerAddress, LedgerStatement, OutstandingInvoice, Payment, PaymentCreate, PaymentInvoiceAllocation, PaymentUpdate, Product } from '../types/api';
+import type { CompanyAccount, CompanyProfile, Invoice, Ledger, LedgerAddress, LedgerStatement, LedgerStatementEntry, OutstandingInvoice, Payment, PaymentCreate, PaymentInvoiceAllocation, PaymentUpdate, Product } from '../types/api';
 import InvoicePreview from '../components/InvoicePreview';
 import CreditNotePreview from '../components/CreditNotePreview';
 import { noteDocumentLabelForVoucher, type NoteDocumentLabel } from '../utils/noteDocument';
@@ -16,6 +16,7 @@ import StatusToasts from '../components/StatusToasts';
 import CreateInvoiceModal from '../components/CreateInvoiceModal';
 import SendEmailModal from '../components/SendEmailModal';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { buildCancelPaymentMessage } from './cancelPaymentMessage';
 import ModalCloseButton from '../components/ModalCloseButton';
 import formatCurrency, { formatDate } from '../utils/formatting';
 import { remainingAmount, validateAllocations } from '../utils/validateAllocations';
@@ -169,7 +170,7 @@ export default function LedgerViewPage() {
   const [editOutstandingInvoices, setEditOutstandingInvoices] = useState<OutstandingInvoice[]>([]);
   const [loadingEditOutstandingInvoices, setLoadingEditOutstandingInvoices] = useState(false);
   const [submittingEditPayment, setSubmittingEditPayment] = useState(false);
-  const [confirmDeletePaymentId, setConfirmDeletePaymentId] = useState<number | null>(null);
+  const [confirmDeletePayment, setConfirmDeletePayment] = useState<LedgerStatementEntry | null>(null);
   const [deletingPayment, setDeletingPayment] = useState(false);
   const [allocationCreateSearch, setAllocationCreateSearch] = useState('');
   const [allocationEditSearch, setAllocationEditSearch] = useState('');
@@ -677,12 +678,12 @@ export default function LedgerViewPage() {
   }
 
   async function handleConfirmDeletePayment() {
-    if (confirmDeletePaymentId === null) return;
+    if (confirmDeletePayment === null) return;
     try {
       setDeletingPayment(true);
       setError('');
-      await api.delete(`/payments/${confirmDeletePaymentId}`);
-      setConfirmDeletePaymentId(null);
+      await api.delete(`/payments/${confirmDeletePayment.entry_id}`);
+      setConfirmDeletePayment(null);
       setRefreshKey((k) => k + 1);
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to cancel payment'));
@@ -1185,7 +1186,7 @@ export default function LedgerViewPage() {
                             <button
                               type="button"
                               className="button button--ghost button--small"
-                              onClick={() => setConfirmDeletePaymentId(entry.entry_id)}
+                              onClick={() => setConfirmDeletePayment(entry)}
                               title="Cancel payment"
                               aria-label="Cancel payment"
                             >
@@ -1529,15 +1530,15 @@ export default function LedgerViewPage() {
         </div>
       ) : null}
 
-      {confirmDeletePaymentId !== null ? (
+      {confirmDeletePayment !== null ? (
         <ConfirmDialog
           title="Cancel payment?"
-          message="This will mark the payment as cancelled and remove it from the ledger balance. This cannot be undone."
+          message={buildCancelPaymentMessage(confirmDeletePayment, ledger.name, activeCurrencyCode)}
           confirmText={deletingPayment ? 'Cancelling...' : 'Cancel Payment'}
           cancelText="Keep"
           danger
           onConfirm={() => void handleConfirmDeletePayment()}
-          onCancel={() => setConfirmDeletePaymentId(null)}
+          onCancel={() => setConfirmDeletePayment(null)}
         />
       ) : null}
     </div>
