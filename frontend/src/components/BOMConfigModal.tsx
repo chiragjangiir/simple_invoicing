@@ -22,6 +22,8 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingFocusPickerRef = useRef(false);
 
   // Add row state
   const [addComponentId, setAddComponentId] = useState('');
@@ -33,7 +35,62 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
   const [savingId, setSavingId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
-  useEscapeClose(onClose);
+  function clearSuccessTimer() {
+    if (successTimerRef.current) {
+      clearTimeout(successTimerRef.current);
+      successTimerRef.current = null;
+    }
+  }
+
+  function clearMessages() {
+    clearSuccessTimer();
+    setError('');
+    setSuccess('');
+  }
+
+  function showSuccess(message: string) {
+    clearSuccessTimer();
+    setError('');
+    setSuccess(message);
+    successTimerRef.current = setTimeout(() => {
+      setSuccess('');
+      successTimerRef.current = null;
+    }, 4000);
+  }
+
+  function focusPartPicker() {
+    const input = document.getElementById('bom-component-select') as HTMLInputElement | null;
+    if (!input) return;
+    input.dataset.skipFocusOpen = '1';
+    input.focus();
+    input.select();
+  }
+
+  function handleClose() {
+    clearSuccessTimer();
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+    onClose();
+  }
+
+  useEscapeClose(handleClose);
+
+  useEffect(() => () => {
+    clearSuccessTimer();
+    if (searchTimerRef.current) {
+      clearTimeout(searchTimerRef.current);
+      searchTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!loading && pendingFocusPickerRef.current) {
+      pendingFocusPickerRef.current = false;
+      focusPartPicker();
+    }
+  }, [loading]);
 
   useEffect(() => {
     void loadData();
@@ -51,6 +108,8 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
       // Exclude the product itself from component options
       setAllProducts(productsRes.data.items.filter((p) => p.id !== productId));
     } catch (err) {
+      clearSuccessTimer();
+      setSuccess('');
       setError(getApiErrorMessage(err, "Couldn't load parts. Try again."));
     } finally {
       setLoading(false);
@@ -58,6 +117,7 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
   }
 
   function handleComboboxQueryChange(query: string) {
+    clearMessages();
     if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
     searchTimerRef.current = setTimeout(() => {
       void (async () => {
@@ -81,14 +141,18 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
 
     try {
       setAdding(true);
-      setError('');
+      clearMessages();
       await createBOMEntry({ product_id: productId, component_product_id: componentId, quantity_required: qty });
       setAddComponentId('');
       setAddQty('1');
-      setSuccess('Part added.');
+      showSuccess('Part added.');
+      pendingFocusPickerRef.current = true;
       await loadData();
     } catch (err) {
+      clearSuccessTimer();
+      setSuccess('');
       setError(getApiErrorMessage(err, "Couldn't add this part. Try again."));
+      focusPartPicker();
     } finally {
       setAdding(false);
     }
@@ -100,16 +164,18 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
 
     try {
       setSavingId(bomId);
-      setError('');
+      clearMessages();
       await updateBOMEntry(bomId, { quantity_required: qty });
       setEditQty((prev) => {
         const next = { ...prev };
         delete next[bomId];
         return next;
       });
-      setSuccess('Quantity updated.');
+      showSuccess('Quantity updated.');
       await loadData();
     } catch (err) {
+      clearSuccessTimer();
+      setSuccess('');
       setError(getApiErrorMessage(err, 'Unable to update quantity'));
     } finally {
       setSavingId(null);
@@ -119,11 +185,13 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
   async function handleDelete(bomId: number) {
     try {
       setDeletingId(bomId);
-      setError('');
+      clearMessages();
       await deleteBOMEntry(bomId);
-      setSuccess('Part removed.');
+      showSuccess('Part removed.');
       await loadData();
     } catch (err) {
+      clearSuccessTimer();
+      setSuccess('');
       setError(getApiErrorMessage(err, "Couldn't remove this part. Try again."));
     } finally {
       setDeletingId(null);
@@ -143,11 +211,8 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
             <p className="eyebrow">Parts</p>
             <h2 id="bom-modal-title" className="nav-panel__title">{productName}</h2>
           </div>
-          <ModalCloseButton onClick={onClose} label="Close parts" />
+          <ModalCloseButton onClick={handleClose} label="Close parts" />
         </div>
-
-        {error ? <p className="error-message" role="alert">{error}</p> : null}
-        {success ? <p className="success-message" role="status">{success}</p> : null}
 
         {loading ? (
           <p style={{ padding: '16px 0', color: 'var(--color-text-muted)' }}>Loading parts…</p>
@@ -163,7 +228,10 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
                     id="bom-component-select"
                     products={allProducts}
                     value={addComponentId}
-                    onChange={(id) => setAddComponentId(id)}
+                    onChange={(id) => {
+                      clearMessages();
+                      setAddComponentId(id);
+                    }}
                     onQueryChange={handleComboboxQueryChange}
                     required
                   />
@@ -177,7 +245,10 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
                     min="0.001"
                     step="0.001"
                     value={addQty}
-                    onChange={(e) => setAddQty(e.target.value)}
+                    onChange={(e) => {
+                      clearMessages();
+                      setAddQty(e.target.value);
+                    }}
                     required
                   />
                 </div>
@@ -192,6 +263,12 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
                   {adding ? 'Adding…' : 'Add part'}
                 </button>
               </div>
+              {error ? <p className="form-error" role="alert">{error}</p> : null}
+              {!error && success ? (
+                <p className="field-hint" role="status" style={{ color: 'var(--color-success-text)' }}>
+                  {success}
+                </p>
+              ) : null}
             </form>
 
             {/* Parts list */}
@@ -217,7 +294,10 @@ export default function BOMConfigModal({ productId, productName, onClose }: BOMC
                           step="0.001"
                           style={{ width: '90px' }}
                           value={isDirty ? editQty[c.id] : String(c.quantity_required)}
-                          onChange={(e) => setEditQty((prev) => ({ ...prev, [c.id]: e.target.value }))}
+                          onChange={(e) => {
+                            clearMessages();
+                            setEditQty((prev) => ({ ...prev, [c.id]: e.target.value }));
+                          }}
                           aria-label={`Quantity for ${c.component_name}`}
                         />
                         {isDirty ? (

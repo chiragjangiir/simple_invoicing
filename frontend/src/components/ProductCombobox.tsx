@@ -279,12 +279,14 @@ export default function ProductCombobox({ id, products, value, onChange, onQuery
      that match it, not on every product (#1297, as #1252 for the customer box). */
   function handleFocus() {
     const filter = filtersOnFocus(query, selectedProduct ? productInputLabel(selectedProduct) : null);
-    setOpen(true);
+    const skipOpen = inputRef.current?.dataset.skipFocusOpen === '1';
+    if (skipOpen && inputRef.current) delete inputRef.current.dataset.skipFocusOpen;
+    if (!skipOpen) setOpen(true);
     setSearching(filter);
     setTyped(false);
     setActiveIndex(-1);
     inputRef.current?.select();
-    if (filter) searchServer(query);
+    if (!skipOpen && filter) searchServer(query);
   }
 
   const listboxId = `${id}-listbox`;
